@@ -1,0 +1,9 @@
+.DS_Store
+# PlatformIO
+firmware/.pio/
+firmware/.vscode/
+# Xcode
+ios/build/
+ios/DerivedData/
+xcuserdata/
+*.xcuserstate
