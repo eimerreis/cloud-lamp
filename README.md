@@ -29,6 +29,7 @@ All hardware settings are build flags in `firmware/platformio.ini`, env `cloud_l
 | `LED_DATA_PIN` | `4` | GPIO for the LED data line. |
 | `MAX_MILLIAMPS` | `500` | FastLED power limiter budget. Raise it (e.g. 1500-2000) for a proper USB power supply and longer strips. |
 | `LED_VOLTS` | `5` | Strip voltage for the power limiter. |
+| `OTA_WINDOW_SECONDS` | `180` | Seconds after power-on during which a firmware update may start. |
 
 Fade times, frame rate and save debounce live in `firmware/include/config.h`.
 
@@ -47,6 +48,15 @@ If the upload cannot find or sync with the board, hold the **BOOT** button while
 The C3 Super Mini has no USB-UART bridge, so `Serial` goes through native USB-CDC (`ARDUINO_USB_MODE=1`, `ARDUINO_USB_CDC_ON_BOOT=1`); `monitor_rts = 0` / `monitor_dtr = 0` stop the monitor from resetting the board.
 The USB serial device disappears and reappears on every reset, which is normal.
 
+### Version and partitions
+
+The firmware version comes from the `CLOUD_LAMP_VERSION` environment variable (set from the git tag by the release workflow) and is `dev` for local builds (`firmware/scripts/version.py`).
+It is logged at boot and exposed as the standard Device Information Service Firmware Revision String (`0x180A` / `0x2A26`).
+
+`platformio.ini` pins the core's `default.csv` partition table: NVS at `0x9000`, `otadata`, two 1.25 MB app slots (`app0`, `app1`) for OTA, SPIFFS and a core dump area.
+The image is about 550 KB, so each slot has more than 50 % headroom.
+Never move `nvs` (saved lamp state) or change the app slots: lamps in the field only get new app images, never a new partition table.
+
 ### Behavior
 
 - Advertises as **Cloud Lamp** with the service UUID below, at a 20-40 ms interval for fast connects.
@@ -56,6 +66,7 @@ The USB serial device disappears and reappears on every reset, which is normal.
 - Brightness is perceptual (roughly gamma 2), so low slider values stay usable as a night light.
 - State is saved to NVS 2 s after the last change and restored on boot (the lamp fades in to the restored state).
 - The sleep timer is not persisted; when it ends the lamp fades out over 15 s.
+- For 3 minutes after power-on the lamp accepts a firmware update over BLE (see below).
 
 ## BLE protocol
 
@@ -85,6 +96,91 @@ Modes:
 | 4 | Rainbow | soft pastel hues drifting, speed |
 | 5 | Candle | warm noise flicker based on color A, speed |
 
+## Firmware updates (OTA over BLE)
+
+### Update a lamp
+
+1. Open the app, tap the **...** menu > **Firmware**.
+2. The sheet shows the installed version and the latest GitHub release. **Install** appears when the release is newer.
+3. Unplug the lamp and plug it back in: it only accepts updates for 3 minutes after power-on. This is the consent step, so nobody nearby can flash it while it is just sitting there.
+4. Tap **Install** within those 3 minutes and keep the app open near the lamp. The strip fills up in blue while data arrives, turns green when the image is verified, then the lamp restarts with the new firmware and the app confirms the new version.
+
+If the transfer is interrupted (app closed, out of range, cancelled), the lamp keeps running its current firmware and shows red for 2 s; tap **Retry**.
+If the update window has closed, the app asks you to re-plug the lamp.
+
+### Cut a release
+
+```sh
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+`.github/workflows/release.yml` builds the firmware with `CLOUD_LAMP_VERSION=1.2.0` and creates a GitHub Release with `cloud-lamp-1.2.0.bin` and `manifest.json` (`version`, `size`, `sha256`, `file`).
+Tags with a suffix (`v1.2.0-rc.1`) become prereleases, which the app ignores (it reads `releases/latest`).
+To test without a release, build locally and flash over USB, or temporarily publish a prerelease and promote it.
+
+### Safety
+
+- The image goes to the inactive app slot. The boot partition only changes after all bytes arrived, the SHA-256 matches the one announced in `begin`, and the ESP-IDF image check passes. The first 16 bytes of the image are written last, so a partial image is never bootable. An interrupted transfer leaves the running firmware untouched.
+- Rollback: the core's prebuilt bootloader has `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. A freshly updated firmware boots in the "pending verify" state and is marked valid after it has run for 10 s with BLE up. If it crashes or resets before that, the bootloader boots the previous firmware again. A new firmware that runs but misbehaves later (for example BLE works for 10 s and then hangs) is not rolled back; flash it over USB in that case.
+- Pulling the plug within 10 s of the first boot after an update also rolls back; just update again.
+- The bootloader is not updated over the air; only the first USB flash installs it.
+- Not covered yet: signed firmware. Anyone who can re-plug the lamp can install any valid ESP32-C3 image.
+
+### OTA protocol
+
+Service UUID: `5f4b0100-5d81-40a3-af81-42b35bd4e614`
+
+| Characteristic | UUID | Properties | Value |
+| --- | --- | --- | --- |
+| Control | `5f4b0101-5d81-40a3-af81-42b35bd4e614` | read, write, notify | Requests (write) and status (read/notify), see below. |
+| Data | `5f4b0102-5d81-40a3-af81-42b35bd4e614` | write without response | `seq` (u16 LE) + image bytes. `seq` starts at 0 after `begin` and increments per chunk (wraps at 65536). Payload up to ATT MTU - 5 bytes. |
+
+The firmware also exposes the Device Information Service (`0x180A`) with Model Number (`0x2A24`, "Cloud Lamp") and Firmware Revision (`0x2A26`).
+
+Control requests (little-endian):
+
+| Opcode | Request | Bytes | Meaning |
+| --- | --- | --- | --- |
+| `0x01` | begin | `01` + size (u32) + SHA-256 (32) | Start a transfer of `size` bytes. Only within the update window. The same phone may restart its own transfer. |
+| `0x02` | commit | `02` | All bytes sent: verify size and SHA-256, activate the image and reboot after 1.5 s. |
+| `0x03` | abort | `03` | Cancel the transfer; the running firmware stays. |
+
+Status (12 bytes, read and notify):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | state: `0` idle, `1` receiving, `2` rebooting (image verified and activated), `3` failed |
+| 1 | 1 | error code (below), `0` none |
+| 2 | 4 | bytes received (u32) |
+| 6 | 4 | total bytes (u32) |
+| 10 | 2 | seconds left in the update window (u16), `0` = closed |
+
+The lamp notifies the status when a transfer starts, every 4 KB, when all bytes have arrived, and on success or failure.
+Rejected requests (wrong state, window closed, busy) are answered with a `failed` status notified only to the requesting phone; a running transfer continues.
+Chunks that arrive after a failure or abort are dropped silently.
+A transfer is aborted when the updating phone disconnects or sends no data for 20 s.
+
+Error codes:
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| 1 | window closed | `begin` outside the update window: re-plug the lamp and retry. |
+| 2 | busy | Another phone is updating, or the lamp is about to reboot. |
+| 3 | invalid size | Size is 0 or larger than the OTA slot. |
+| 4 | invalid request | Unknown opcode, wrong length or empty chunk. |
+| 5 | sequence | Chunk out of order (lost data). |
+| 6 | flash | Flash write, image check or boot partition switch failed. |
+| 7 | incomplete | `commit` before all bytes arrived, or more bytes than announced. |
+| 8 | checksum | SHA-256 of the received image does not match. |
+| 9 | not started | `commit` or `abort` without an active transfer. |
+| 10 | timeout | No data for 20 s. |
+| 11 | disconnected | The updating phone disconnected. |
+| 12 | aborted | Cancelled by the app. |
+| 13 | invalid image | The first byte is not the ESP image magic `0xE9`. |
+
+Typical flow: read the status (window open?), write `begin`, wait for state `receiving`, stream chunks with write-without-response flow control, wait until `received == total`, write `commit`, wait for state `rebooting`, reconnect and read the firmware revision.
+
 ## iOS app
 
 SwiftUI, CoreBluetooth, iOS 17+.
@@ -96,7 +192,7 @@ What it does:
 - Reconnects automatically after a disconnect and re-syncs when the app comes back to the foreground.
 - Shows the last known state instantly and replaces it with the lamp's values on connect.
 - Slider and color picker writes are throttled to about 25 Hz (latest value wins) and use write-without-response.
-- The toolbar menu has **Find another lamp** to forget the remembered lamp.
+- The toolbar menu has **Firmware** (version check and BLE update, see above) and **Find another lamp** to forget the remembered lamp.
 
 ### Run on your iPhone (free Apple account)
 
@@ -120,6 +216,11 @@ xcodebuild -project CloudLamp.xcodeproj -scheme CloudLamp \
 ```
 
 The simulator has no Bluetooth, so the app stays in its disconnected state there.
+
+## CI
+
+`.github/workflows/ci.yml` builds the firmware and the iOS app (simulator, unsigned) on every pull request and push to `main`.
+`.github/workflows/release.yml` publishes firmware releases from `v*` tags (see "Cut a release").
 
 ## License
 
