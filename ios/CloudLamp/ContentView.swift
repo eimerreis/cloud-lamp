@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(LampConnection.self) private var lamp
+    @Environment(FirmwareUpdater.self) private var firmware
+    @State private var showFirmware = false
 
     var body: some View {
         NavigationStack {
@@ -47,13 +49,20 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button("Firmware", systemImage: "arrow.down.circle") {
+                            showFirmware = true
+                        }
                         Button("Find another lamp", systemImage: "arrow.triangle.2.circlepath") {
                             lamp.findAnotherLamp()
                         }
+                        .disabled(firmware.phase.isBusy)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
+            }
+            .sheet(isPresented: $showFirmware) {
+                FirmwareView()
             }
         }
     }
@@ -333,6 +342,8 @@ struct SleepTimerRow: View {
 }
 
 #Preview {
+    let lamp = LampConnection()
     ContentView()
-        .environment(LampConnection())
+        .environment(lamp)
+        .environment(FirmwareUpdater(lamp: lamp))
 }

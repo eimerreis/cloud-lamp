@@ -18,6 +18,10 @@ class Renderer {
   // Call every loop iteration; renders at most once per frame interval.
   void update(const LampState& state, uint32_t nowMs);
 
+  // Firmware update feedback, drawn instead of update() while an update runs.
+  enum class UpdateView : uint8_t { Progress, Success, Failure };
+  void showUpdate(UpdateView view, float progress, uint32_t nowMs);
+
  private:
   void renderFrame(const LampState& state);
   void advanceLevel(uint32_t dtMs);

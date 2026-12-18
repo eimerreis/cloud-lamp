@@ -66,6 +66,45 @@ void Renderer::update(const LampState& state, uint32_t nowMs) {
   FastLED.show();
 }
 
+void Renderer::showUpdate(UpdateView view, float progress, uint32_t nowMs) {
+  if (nowMs - lastFrameMs_ < config::kFrameIntervalMs) return;
+  lastFrameMs_ = nowMs;
+  darkShown_ = false;
+
+  const uint16_t n = config::kLedCount;
+  switch (view) {
+    case UpdateView::Progress: {
+      // Slow fill along the strip; the LED at the edge glows partially and
+      // breathes gently so a stalled transfer is still visibly "alive".
+      const float filled = constrain(progress, 0.0f, 1.0f) * n;
+      const uint8_t pulse = 120 + scale8(wave8(static_cast<uint16_t>(nowMs * 20)), 135);
+      for (uint16_t i = 0; i < n; ++i) {
+        const float part = constrain(filled - i, 0.0f, 1.0f);
+        CRGB c(40, 120, 255);
+        if (part >= 1.0f) {
+          frame_[i] = c;
+        } else {
+          c.nscale8_video(max<uint8_t>(static_cast<uint8_t>(part * 255.0f), 24));
+          c.nscale8_video(pulse);
+          frame_[i] = c;
+        }
+      }
+      break;
+    }
+    case UpdateView::Success:
+      fill_solid(frame_, n, CRGB(40, 255, 90));
+      break;
+    case UpdateView::Failure:
+      fill_solid(frame_, n, CRGB(255, 30, 10));
+      break;
+  }
+  for (uint16_t i = 0; i < n; ++i) {
+    nblend(leds_[i], frame_[i], config::kCrossfadeAmount);
+  }
+  FastLED.setBrightness(dim8_video(150));
+  FastLED.show();
+}
+
 void Renderer::renderFrame(const LampState& state) {
   const uint16_t n = config::kLedCount;
   const CRGB a = toCrgb(state.colorA);
