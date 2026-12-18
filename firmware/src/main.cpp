@@ -3,12 +3,15 @@
 // Data flow: BLE writes -> Lamp (thread-safe state + change flags)
 //            loop: change flags -> fades, debounced NVS save, BLE notifications
 //            loop: Renderer draws the current state at ~60 fps.
+//            BLE OTA (ota.h) runs beside it and takes over the strip while
+//            an update is in progress.
 
 #include <Arduino.h>
 
 #include "ble_service.h"
 #include "config.h"
 #include "lamp.h"
+#include "ota.h"
 #include "renderer.h"
 #include "storage.h"
 
@@ -31,11 +34,40 @@ void logState(const LampState& s, uint32_t flags) {
                 static_cast<unsigned long>(lamp.sleepRemainingSeconds()));
 }
 
+void saveState(const LampState& state) {
+  storage::save(state);
+  saveDirty = false;
+  Serial.println("[nvs] state saved");
+}
+
+// Firmware update feedback takes over the strip; otherwise draw the lamp.
+void render(const LampState& state, uint32_t now) {
+  const ota::Status update = ota::status();
+  switch (update.state) {
+    case ota::State::Receiving: {
+      const float progress =
+          update.total ? static_cast<float>(update.received) / static_cast<float>(update.total) : 0.0f;
+      return renderer.showUpdate(Renderer::UpdateView::Progress, progress, now);
+    }
+    case ota::State::Rebooting:
+      return renderer.showUpdate(Renderer::UpdateView::Success, 1.0f, now);
+    case ota::State::Failed:
+      if (now - update.changedMs < config::kOtaFailureShowMs) {
+        return renderer.showUpdate(Renderer::UpdateView::Failure, 0.0f, now);
+      }
+      break;
+    case ota::State::Idle:
+      break;
+  }
+  renderer.update(state, now);
+}
+
 }  // namespace
 
 void setup() {
   Serial.begin(config::kSerialBaudRate);
   delay(200);
+  ota::logBootInfo();
 
   LampState initial;
   const bool restored = storage::load(initial);
@@ -76,14 +108,20 @@ void loop() {
   }
 
   ble::publish(changes | ble::takeRefreshRequests());
+  ota::loop(now);
 
   // Debounced persistence: slider drags produce many writes, NVS gets one.
   if (saveDirty && now - lastChangeMs >= config::kSaveDebounceMs) {
-    storage::save(state);
-    saveDirty = false;
-    Serial.println("[nvs] state saved");
+    saveState(state);
   }
 
-  renderer.update(state, now);
+  if (ota::rebootDue(now)) {
+    if (saveDirty) saveState(state);  // keep the latest settings across the update
+    Serial.println("[ota] rebooting into the new firmware");
+    Serial.flush();
+    ESP.restart();
+  }
+
+  render(state, now);
   delay(1);  // yield to the idle task / BLE host
 }

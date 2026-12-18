@@ -47,6 +47,30 @@ constexpr const char* kDeviceName = "Cloud Lamp";
 constexpr uint16_t kAdvMinInterval = 32;  // 20 ms
 constexpr uint16_t kAdvMaxInterval = 64;  // 40 ms
 
+// ---- Firmware updates (OTA over BLE) -----------------------------------------
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "dev"  // injected by scripts/version.py
+#endif
+#ifndef OTA_WINDOW_SECONDS
+#define OTA_WINDOW_SECONDS 180  // build flag
+#endif
+
+constexpr const char* kFirmwareVersion = FIRMWARE_VERSION;
+// An update may only start this long after power-on (the user re-plugs the
+// lamp to consent). A transfer that started in time may finish after it.
+constexpr uint32_t kOtaWindowSeconds = OTA_WINDOW_SECONDS;
+// A transfer with no data for this long is aborted.
+constexpr uint32_t kOtaIdleTimeoutMs = 20000;
+// Progress is notified every time this many more bytes were received.
+constexpr uint32_t kOtaProgressStep = 4096;
+// Delay between a successful update and the reboot into the new firmware.
+constexpr uint32_t kOtaRebootDelayMs = 1500;
+// A freshly updated firmware is marked valid once it has run this long with
+// BLE up. If it resets before that, the bootloader rolls back.
+constexpr uint32_t kOtaConfirmAfterMs = 10000;
+// How long the strip shows a failed update before returning to normal.
+constexpr uint32_t kOtaFailureShowMs = 2000;
+
 // ---- Misc ------------------------------------------------------------------
 constexpr uint32_t kSerialBaudRate = 115200;
 constexpr uint32_t kMaxSleepSeconds = 12UL * 60UL * 60UL;  // 12 h

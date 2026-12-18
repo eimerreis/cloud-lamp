@@ -5,6 +5,7 @@
 #include <atomic>
 
 #include "config.h"
+#include "ota.h"
 
 namespace ble {
 namespace {
@@ -73,6 +74,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     Serial.printf("[ble] disconnected %s reason=%d (%u left)\n",
                   info.getAddress().toString().c_str(), reason,
                   static_cast<unsigned>(server->getConnectedCount()));
+    ota::handleDisconnect(info.getConnHandle());
     restartAdvertising();
   }
 };
@@ -143,6 +145,9 @@ void begin(Lamp& lamp) {
 
   NimBLEDevice::init(config::kDeviceName);
   NimBLEDevice::setPower(9);  // dBm, max for the C3
+  // Larger ATT MTU = bigger OTA chunks. Must not exceed
+  // CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU (255 by default).
+  NimBLEDevice::setMTU(255);
 
   gServer = NimBLEDevice::createServer();
   gServer->setCallbacks(&gServerCallbacks);
@@ -156,7 +161,15 @@ void begin(Lamp& lamp) {
   gSpeed = addCharacteristic(service, kSpeedUuid, true);
   gSleep = addCharacteristic(service, kSleepUuid, false);
   writeValues(changed::kPersistent | changed::kSleep);
-  service->start();
+
+  // Standard Device Information Service: the app reads the firmware version.
+  NimBLEService* info = gServer->createService(NimBLEUUID(static_cast<uint16_t>(0x180A)));
+  info->createCharacteristic(NimBLEUUID(static_cast<uint16_t>(0x2A24)), NIMBLE_PROPERTY::READ)
+      ->setValue(config::kDeviceName);
+  info->createCharacteristic(NimBLEUUID(static_cast<uint16_t>(0x2A26)), NIMBLE_PROPERTY::READ)
+      ->setValue(config::kFirmwareVersion);
+
+  ota::addService(gServer);
 
   // The 128-bit service UUID fills most of the 31-byte advertisement, so the
   // name goes into the scan response (iOS scans actively in the foreground).
