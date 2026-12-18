@@ -27,7 +27,10 @@ struct FirmwareView: View {
 
                 if let notes = updater.latestRelease?.notes, !notes.isEmpty, updater.isUpdateAvailable {
                     Section("What's new") {
-                        Text(notes)
+                        Text((try? AttributedString(
+                            markdown: notes,
+                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+                        )) ?? AttributedString(notes))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }

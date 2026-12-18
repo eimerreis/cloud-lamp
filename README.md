@@ -111,9 +111,12 @@ If the update window has closed, the app asks you to re-plug the lamp.
 ### Cut a release
 
 ```sh
-git tag v1.2.0
+git tag -a v1.2.0 -m "Short, user-facing notes.
+- One line per change."
 git push origin v1.2.0
 ```
+
+The annotated tag message becomes the release notes, which the app shows under "What's new" (inline Markdown only).
 
 `.github/workflows/release.yml` builds the firmware with `CLOUD_LAMP_VERSION=1.2.0` and creates a GitHub Release with `cloud-lamp-1.2.0.bin` and `manifest.json` (`version`, `size`, `sha256`, `file`).
 Tags with a suffix (`v1.2.0-rc.1`) become prereleases, which the app ignores (it reads `releases/latest`).
