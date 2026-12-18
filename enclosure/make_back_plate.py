@@ -59,7 +59,7 @@ WIRE_SIDE = "left"
 WIRE_GAP_START = 0.0    # wire-side opening, measured from the USB-C end of the PCB ...
 WIRE_GAP_END = 14.5     # ... to here. Pins sit at ~1.7 + n * 2.54 mm from the USB end.
 WIRE_D = 1.8            # wire diameter incl. insulation (preview + routing only)
-BLOB_H = 2.0            # solder blob height above the PCB faces (both faces kept free)
+BLOB_H = 3.0            # solder blob height above the PCB faces (both faces kept free)
 WIRE_POST_FACE = 0.0    # wire-side back post front face, measured from the PCB back face
                         # toward the back (0 = flush with the PCB back face)
 WIRE_POST_DEPTH = 4.5   # wire-side back post depth (y) behind its front face
@@ -98,8 +98,8 @@ JST_L = 30.0
 JST_CLR = 0.5
 JST_WALL = 1.6
 JST_WALL_H = 3.5        # side wall height above the cradle floor
-JST_POS = (40.0, -33.0)  # cradle center (x, y); flips with the wire side
-JST_ALONG_Y = True      # connector axis along y (True) or x (False)
+JST_POS = (40.0, -42.0)  # cradle center (x, y); flips with the wire side
+JST_ALONG_Y = False     # connector axis along y (True) or x (False)
 
 # LED strip (WS2812B, 60 LED/m -> 16.67 mm pitch)
 STRIP_MODE = "flat"     # "flat": lies on the plate, LEDs face the cloud front (diffuse)
@@ -108,9 +108,9 @@ STRIP_W = 10.0          # strip width
 STRIP_CLR = 0.3         # clearance per side
 STRIP_H = 3.5           # max strip height incl. LED / silicone ("flat": space under the clip lips)
 STRIP_T = 3.0           # strip thickness incl. LEDs ("edge" mode slot width)
-STRIP_LEN = 100.0       # the 6-LED piece
+STRIP_LEN = 190.0       # measured: LED strip without wires
 STRIP_PITCH = 16.67
-STRIP_CENTER = (0.0, 0.0)  # center of the main run
+STRIP_CENTER = (-5.0, -22.0)  # center of the main run
 STRIP_INPUT_END = None  # strip input (wires, end cap) at +x (1) or -x (-1); None = wire side
 STRIP_CAP_LEN = 12.0    # heat-shrink end cap at the input end (kept free of clips)
 CLIP_PITCH = 27.0       # clip spacing along a row
@@ -119,7 +119,7 @@ CLIP_POST_T = 1.6       # clip post thickness
 CLIP_LIP = 1.0          # how far the lip reaches over the strip edge
 CLIP_LIP_T = 1.2        # lip thickness
 EDGE_SLOT_H = 5.0       # "edge" mode: slot wall height
-CLIP_ROWS_Y = [-27.0, 0.0, 27.0, 50.0]  # rows for extra clips (zig-zag / longer strips later)
+CLIP_ROWS_Y = [-22.0, 5.0, 32.0]  # rows for extra clips (zig-zag / longer strips later)
 CLIP_EDGE_MARGIN = 5.0  # min distance of any clip from the inner face of the lip
 KEEPOUT_MARGIN = 3.0    # min distance of extra clips from holder, wires, JST
 

@@ -52,7 +52,7 @@ Its component side faces up toward the cloud top (+y).
 - **Strain relief.**
   - A zip-tie bridge stands on the wire side, about 13 mm beyond the PCB edge (22 mm from the board center).
     The tie goes through the tunnel and around the 3 wires, so pulling on a wire doesn't load the solder joints.
-- **JST cradle** (center x 40, y -33, along y).
+- **JST cradle** (center x 40, y -42, along x).
   - It is a U-channel for a 10 × 7 × 30 mm mated connector.
   - The floor is raised 3.2 mm, with a zip-tie tunnel under it to strap the connector down.
 
@@ -63,7 +63,7 @@ Its component side faces up toward the cloud top (+y).
   - The gap is 10.6 mm wide (strip 10 + 2 × 0.3), with 3.5 mm under the lips.
   - The lips have a lead-in chamfer on top, so the strip can be pushed in from above or slid in from the end.
   - The LEDs are never covered.
-- **Main run:** the 6-LED piece (100 mm) is centered at (0, 0), with clips at x = -40.5, -13.5, 13.5, 40.5.
+- **Main run:** the measured 190 mm strip runs along y = -22 (the widest part of the cloud), centered at x = -5, with 8 clips from x = -99.5 to 89.5. Its input end points toward the wire side.
   Its input end, with the end cap and leads, points to the wire side (+x), toward the JST cradle.
 - **Extra clips** for a longer strip later, at 27 mm spacing:
   - Rows y = -27 and y = +27, plus x = -67.5 on the main row.
@@ -80,14 +80,14 @@ Its component side faces up toward the cloud top (+y).
 | --- | --- | --- |
 | `WIRE_SIDE` | `"left"` | Edge the wires are soldered to, seen from the component side with the USB-C pointing down |
 | `WIRE_GAP_START`, `WIRE_GAP_END` | 0, 14.5 | Open part of the wire-side edge, in mm from the PCB's USB end (pins at about 1.7 + n × 2.54) |
-| `BLOB_H`, `WIRE_POST_FACE` | 2.0, 0 | Blob height; how far the wire-side post sits behind the PCB back face |
+| `BLOB_H`, `WIRE_POST_FACE` | 3.0 (measured), 0 | Blob height; how far the wire-side post sits behind the PCB back face |
 | `USB_OVERHANG` | 0.8 | How far the receptacle sticks out past the PCB edge |
 | `PCB_T`, `CLEAR`, `PCB_T_CLEAR` | 1.0, 0.3, 0.25 | Board thickness and clearances |
 | `STRIP_W`, `STRIP_CLR`, `STRIP_H` | 10, 0.3, 3.5 | Strip width, clearance per side, height under the lips |
 | `STRIP_MODE` | `"flat"` | `"flat"` or `"edge"` |
-| `STRIP_CENTER`, `STRIP_LEN`, `STRIP_INPUT_END` | (0, 0), 100, wire side | Main run position |
+| `STRIP_CENTER`, `STRIP_LEN`, `STRIP_INPUT_END` | (-5, -22), 190 (measured), wire side | Main run position |
 | `CLIP_PITCH`, `CLIP_ROWS_Y` | 27, [-27, 0, 27, 50] | Clip grid (rows that fit only one clip are dropped) |
-| `JST_POS`, `JST_ALONG_Y`, `JST_W/H/L` | (40, -33), True, 10/7/30 | Connector cradle |
+| `JST_POS`, `JST_ALONG_Y`, `JST_W/H/L` | (40, -42), False, 10/7/30 | Connector cradle |
 | `POS_X`, `POS_Y` | 0, -50 | Board position |
 
 ## Measure before printing
