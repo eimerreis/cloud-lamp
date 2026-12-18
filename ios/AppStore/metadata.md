@@ -66,9 +66,9 @@ night light,nightlight,lamp,cloud,led,esp32,bluetooth,ble,diy,kids,sleep timer,a
 
 **Copyright:** 2026 Moritz Frölich
 
-**Screenshots:** `screenshots-6.9/` (1320 × 2868, iPhone 6.9"). App Store Connect scales them for smaller iPhones.
+**Screenshots:** `screenshots-6.3/` (1206 × 2622) for the required "iPhone with Dynamic Island (medium display)" slot. App Store Connect no longer accepts 1320 × 2868 there.
 
-To recreate them, run a Debug build in an iPhone 17 Pro Max simulator with the launch argument `-demoLamp <preset>` (`warm`, `gradient`, `drift`, `sleep`, `firmware`). It shows a fake connected lamp, because the simulator has no Bluetooth.
+To recreate them, run a Debug build in an iPhone 17 Pro simulator with the launch argument `-demoLamp <preset>` (`warm`, `gradient`, `drift`, `sleep`, `firmware`). It shows a fake connected lamp, because the simulator has no Bluetooth.
 
 ## App Review Information
 
