@@ -6,7 +6,7 @@ No WiFi, no cloud, no hub.
 ```
 firmware/   PlatformIO project (ESP32-C3, Arduino, FastLED, NimBLE)
 ios/        Xcode project for the iOS app (SwiftUI, CoreBluetooth, iOS 17+)
-enclosure/  3D-printable parts (separate)
+enclosure/  Back plate generator for the ESP32-C3 holder and LED strip clips (see enclosure/README.md)
 ```
 
 ## Hardware
@@ -120,3 +120,8 @@ xcodebuild -project CloudLamp.xcodeproj -scheme CloudLamp \
 ```
 
 The simulator has no Bluetooth, so the app stays in its disconnected state there.
+
+## License
+
+Code (firmware, iOS app, generator script) is MIT, see `LICENSE`.
+The cloud lamp model itself is not part of this repo; see `enclosure/README.md`.

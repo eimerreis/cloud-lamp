@@ -126,16 +126,22 @@ Its component side faces up toward the cloud top (+y).
    Push the plate into the shell and plug in a USB-C cable from the back.
    Allow about 3 cm behind the lamp for the plug.
 
-## Regenerate
+## Generate the STL
+
+The base model is "Cloud lamp v2" by Filip Sabljić on MakerWorld.
+It is published under MakerWorld's Standard Digital File License, which does not allow redistributing its files.
+This repo therefore ships only the generator script and preview renders, not the meshes.
+Download the 3MF from MakerWorld yourself, then run:
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install numpy trimesh manifold3d shapely rtree lxml matplotlib
-.venv/bin/python make_back_plate.py                              # uses back_plate_original.stl
-.venv/bin/python make_back_plate.py --src-3mf Cloud_lamp_v2.3mf  # or pull the plate out of the original 3MF
+uv run --no-project --python 3.12 \
+  --with numpy --with scipy --with networkx --with trimesh --with manifold3d \
+  --with shapely --with rtree --with lxml --with matplotlib \
+  python make_back_plate.py --src-3mf Cloud_lamp_v2.3mf
 ```
+
+This writes `back_plate_esp32c3.stl`, `back_plate_esp32c3.3mf` and `back_plate_original.stl` next to the script (all git-ignored).
+Later runs can drop `--src-3mf` and reuse `back_plate_original.stl`.
 
 The script prints a manifold check, where the clips went, and a ray test along the USB axis.
 It also redraws `preview/`.
-
-Note: `back_plate_original.stl` comes from the downloaded model.
-Check its license before you publish this folder.
