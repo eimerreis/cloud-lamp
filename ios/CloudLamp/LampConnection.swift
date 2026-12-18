@@ -42,14 +42,27 @@ final class LampConnection: NSObject {
     private(set) var status: Status = .starting
     private(set) var state: LampState = LampConnection.loadCachedState()
     private(set) var lampName: String?
+    /// Firmware Revision String from the Device Information Service; nil until read
+    /// (or on firmware older than BLE OTA support).
+    private(set) var firmwareVersion: String?
+    /// Whether the connected lamp offers the BLE OTA service; nil until discovered.
+    private(set) var supportsFirmwareUpdate: Bool?
+    /// Last status the lamp reported on the OTA control characteristic.
+    private(set) var otaStatus: OTAStatus?
+    private(set) var otaStatusReceivedAt: Date?
 
     var isConnected: Bool { status == .connected }
+
+    /// Receives OTA events; set by `FirmwareUpdater`.
+    @ObservationIgnored weak var otaDelegate: LampOTADelegate?
 
     // MARK: Private state
 
     @ObservationIgnored private var central: CBCentralManager!
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var characteristics: [CBUUID: CBCharacteristic] = [:]
+    @ObservationIgnored private var otaControl: CBCharacteristic?
+    @ObservationIgnored private var otaData: CBCharacteristic?
     @ObservationIgnored private var scanStartedAt: Date?
 
     @ObservationIgnored private var pendingWrites: [CBUUID: Data] = [:]
@@ -61,6 +74,8 @@ final class LampConnection: NSObject {
     private let echoSuppression: TimeInterval = 0.6
     /// How long to wait for the remembered lamp before taking another one.
     private let rememberedLampGrace: TimeInterval = 5
+
+    private static let servicesToDiscover = [LampUUID.service, FirmwareUUID.otaService, FirmwareUUID.deviceInformation]
 
     private static let rememberedIDKey = "rememberedLampID"
     private static let cachedStateKey = "cachedLampState"
@@ -95,7 +110,7 @@ final class LampConnection: NSObject {
             switch peripheral.state {
             case .connected:
                 if characteristics.isEmpty {
-                    peripheral.discoverServices([LampUUID.service])
+                    peripheral.discoverServices(Self.servicesToDiscover)
                 } else {
                     refreshAll()  // catch up on changes made while we were suspended
                 }
@@ -207,7 +222,7 @@ final class LampConnection: NSObject {
         if target.state == .connected {
             stopScan()
             status = .connecting
-            target.discoverServices([LampUUID.service])
+            target.discoverServices(Self.servicesToDiscover)
         } else if target.state != .connecting {
             status = .connecting
             central.connect(target, options: nil)
@@ -216,6 +231,12 @@ final class LampConnection: NSObject {
 
     private func resetConnectionState() {
         characteristics = [:]
+        otaControl = nil
+        otaData = nil
+        firmwareVersion = nil
+        supportsFirmwareUpdate = nil
+        otaStatus = nil
+        otaStatusReceivedAt = nil
         pendingWrites = [:]
         scheduledFlushes.values.forEach { $0.cancel() }
         scheduledFlushes = [:]
@@ -260,6 +281,43 @@ final class LampConnection: NSObject {
         pendingWrites[uuid] = nil
         lastSent[uuid] = Date()
         lastLocalWrite[uuid] = Date()
+    }
+
+    // MARK: - Firmware update (OTA)
+
+    /// Largest data characteristic write (header + payload); nil when not connected.
+    var otaMaxWriteLength: Int? {
+        guard let peripheral, peripheral.state == .connected, otaData != nil else { return nil }
+        return min(peripheral.maximumWriteValueLength(for: .withoutResponse), 512)
+    }
+
+    var otaCanSendData: Bool {
+        guard let peripheral, peripheral.state == .connected, otaData != nil else { return false }
+        return peripheral.canSendWriteWithoutResponse
+    }
+
+    /// Writes a control request (with response). Returns false when not connected.
+    @discardableResult
+    func otaWriteControl(_ data: Data) -> Bool {
+        guard let peripheral, peripheral.state == .connected, let otaControl else { return false }
+        peripheral.writeValue(data, for: otaControl, type: .withResponse)
+        return true
+    }
+
+    /// Queues a data chunk without response. Only call while `otaCanSendData` is true;
+    /// `lampIsReadyForOTAData()` signals when more can be sent.
+    @discardableResult
+    func otaWriteData(_ data: Data) -> Bool {
+        guard let peripheral, peripheral.state == .connected, let otaData,
+              peripheral.canSendWriteWithoutResponse else { return false }
+        peripheral.writeValue(data, for: otaData, type: .withoutResponse)
+        return true
+    }
+
+    /// Re-reads the OTA status (e.g. to refresh the update window countdown).
+    func refreshOTAStatus() {
+        guard let peripheral, peripheral.state == .connected, let otaControl else { return }
+        peripheral.readValue(for: otaControl)
     }
 
     // MARK: - Incoming values
@@ -341,7 +399,7 @@ extension LampConnection: CBCentralManagerDelegate {
             stopScan()
             rememberedID = connected.identifier
             lampName = connected.name ?? lampName
-            connected.discoverServices([LampUUID.service])
+            connected.discoverServices(Self.servicesToDiscover)
         }
     }
 
@@ -364,6 +422,7 @@ extension LampConnection: CBCentralManagerDelegate {
     private func handleDisconnect(of lost: CBPeripheral) {
         guard lost === peripheral else { return }
         resetConnectionState()
+        otaDelegate?.lampDidDisconnect()
         guard central.state == .poweredOn else { return }
         // Pending connect: iOS reconnects as soon as the lamp is back in range.
         status = .connecting
@@ -377,10 +436,23 @@ extension LampConnection: CBCentralManagerDelegate {
 extension LampConnection: CBPeripheralDelegate {
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
-            guard let service = peripheral.services?.first(where: { $0.uuid == LampUUID.service }) else {
-                return
+            guard peripheral === self.peripheral else { return }
+            let services = peripheral.services ?? []
+            if error == nil {
+                supportsFirmwareUpdate = services.contains { $0.uuid == FirmwareUUID.otaService }
             }
-            peripheral.discoverCharacteristics(LampUUID.allCharacteristics, for: service)
+            for service in services {
+                switch service.uuid {
+                case LampUUID.service:
+                    peripheral.discoverCharacteristics(LampUUID.allCharacteristics, for: service)
+                case FirmwareUUID.otaService:
+                    peripheral.discoverCharacteristics([FirmwareUUID.otaControl, FirmwareUUID.otaData], for: service)
+                case FirmwareUUID.deviceInformation:
+                    peripheral.discoverCharacteristics([FirmwareUUID.firmwareRevision], for: service)
+                default:
+                    break
+                }
+            }
         }
     }
 
@@ -391,12 +463,34 @@ extension LampConnection: CBPeripheralDelegate {
     ) {
         MainActor.assumeIsolated {
             guard peripheral === self.peripheral else { return }
-            for characteristic in service.characteristics ?? [] {
-                characteristics[characteristic.uuid] = characteristic
-                peripheral.setNotifyValue(true, for: characteristic)
-                peripheral.readValue(for: characteristic)
+            switch service.uuid {
+            case LampUUID.service:
+                for characteristic in service.characteristics ?? [] {
+                    characteristics[characteristic.uuid] = characteristic
+                    peripheral.setNotifyValue(true, for: characteristic)
+                    peripheral.readValue(for: characteristic)
+                }
+                status = .connected
+            case FirmwareUUID.otaService:
+                for characteristic in service.characteristics ?? [] {
+                    switch characteristic.uuid {
+                    case FirmwareUUID.otaControl:
+                        otaControl = characteristic
+                        peripheral.setNotifyValue(true, for: characteristic)
+                        peripheral.readValue(for: characteristic)
+                    case FirmwareUUID.otaData:
+                        otaData = characteristic
+                    default:
+                        break
+                    }
+                }
+            case FirmwareUUID.deviceInformation:
+                for characteristic in service.characteristics ?? [] where characteristic.uuid == FirmwareUUID.firmwareRevision {
+                    peripheral.readValue(for: characteristic)
+                }
+            default:
+                break
             }
-            status = .connected
         }
     }
 
@@ -407,20 +501,55 @@ extension LampConnection: CBPeripheralDelegate {
     ) {
         MainActor.assumeIsolated {
             guard error == nil, let data = characteristic.value else { return }
-            apply(data, from: characteristic.uuid)
+            switch characteristic.uuid {
+            case FirmwareUUID.firmwareRevision:
+                firmwareVersion = String(decoding: data, as: UTF8.self)
+            case FirmwareUUID.otaControl:
+                guard let status = OTAStatus(data) else { return }
+                otaStatus = status
+                otaStatusReceivedAt = Date()
+                otaDelegate?.lamp(didReportOTAStatus: status)
+            default:
+                apply(data, from: characteristic.uuid)
+            }
+        }
+    }
+
+    nonisolated func peripheral(
+        _ peripheral: CBPeripheral,
+        didWriteValueFor characteristic: CBCharacteristic,
+        error: Error?
+    ) {
+        MainActor.assumeIsolated {
+            guard characteristic.uuid == FirmwareUUID.otaControl, let error else { return }
+            otaDelegate?.lamp(didFailOTAControlWrite: error)
         }
     }
 
     nonisolated func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
         MainActor.assumeIsolated {
             for uuid in pendingWrites.keys { flush(uuid) }
+            otaDelegate?.lampIsReadyForOTAData()
         }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         MainActor.assumeIsolated {
             characteristics = [:]
-            peripheral.discoverServices([LampUUID.service])
+            otaControl = nil
+            otaData = nil
+            peripheral.discoverServices(Self.servicesToDiscover)
         }
     }
+}
+
+// MARK: - OTA delegate
+
+/// Events the firmware updater needs from the BLE connection.
+@MainActor
+protocol LampOTADelegate: AnyObject {
+    func lamp(didReportOTAStatus status: OTAStatus)
+    func lamp(didFailOTAControlWrite error: Error)
+    func lampIsReadyForOTAData()
+    func lampDidDisconnect()
 }
