@@ -85,8 +85,19 @@ final class LampConnection: NSObject {
         set { UserDefaults.standard.set(newValue?.uuidString, forKey: Self.rememberedIDKey) }
     }
 
+    /// Screenshot mode (Debug builds only): a fake connected lamp, no Bluetooth.
+    @ObservationIgnored private let demo = DemoLamp.fromLaunchArguments()
+
     override init() {
         super.init()
+        if let demo {
+            status = .connected
+            state = demo.state
+            lampName = demo.name
+            firmwareVersion = demo.firmwareVersion
+            supportsFirmwareUpdate = true
+            return
+        }
         central = CBCentralManager(delegate: self, queue: nil)
     }
 
@@ -104,7 +115,7 @@ final class LampConnection: NSObject {
 
     /// Call on launch and whenever the app becomes active.
     func ensureConnected() {
-        guard central.state == .poweredOn else { return }
+        guard demo == nil, central.state == .poweredOn else { return }
 
         if let peripheral {
             switch peripheral.state {
@@ -137,6 +148,7 @@ final class LampConnection: NSObject {
 
     /// Forgets the remembered lamp and connects to the next one found.
     func findAnotherLamp() {
+        guard demo == nil else { return }
         rememberedID = nil
         if let peripheral {
             self.peripheral = nil
@@ -149,6 +161,7 @@ final class LampConnection: NSObject {
     }
 
     func persistCache() {
+        guard demo == nil else { return }
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.cachedStateKey)
         }

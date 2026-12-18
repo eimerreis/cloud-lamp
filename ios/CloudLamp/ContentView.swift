@@ -3,40 +3,47 @@ import SwiftUI
 struct ContentView: View {
     @Environment(LampConnection.self) private var lamp
     @Environment(FirmwareUpdater.self) private var firmware
-    @State private var showFirmware = false
+    @State private var showFirmware = DemoLamp.opensFirmware
+    private static let sleepTimerSection = "sleepTimer"
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    PowerHeader()
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                }
-
-                Section("Brightness") {
-                    BrightnessRow()
-                }
-
-                Section("Mode") {
-                    ModeGrid()
-                        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                }
-
-                ColorSection()
-
-                if lamp.state.mode.isAnimated {
-                    Section("Speed") {
-                        SpeedRow()
+            ScrollViewReader { proxy in
+                List {
+                    Section {
+                        PowerHeader()
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
                     }
-                }
 
-                Section {
-                    SleepTimerRow()
-                } header: {
-                    Text("Sleep timer")
-                } footer: {
-                    Text("Fades out gently when the timer ends.")
+                    Section("Brightness") {
+                        BrightnessRow()
+                    }
+
+                    Section("Mode") {
+                        ModeGrid()
+                            .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                    }
+
+                    ColorSection()
+
+                    if lamp.state.mode.isAnimated {
+                        Section("Speed") {
+                            SpeedRow()
+                        }
+                    }
+
+                    Section {
+                        SleepTimerRow()
+                    } header: {
+                        Text("Sleep timer")
+                    } footer: {
+                        Text("Fades out gently when the timer ends.")
+                    }
+                    .id(Self.sleepTimerSection)
+                }
+                .onAppear {
+                    if DemoLamp.scrollsToBottom { proxy.scrollTo(Self.sleepTimerSection, anchor: .bottom) }
                 }
             }
             .disabled(!lamp.isConnected)

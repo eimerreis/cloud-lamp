@@ -56,5 +56,5 @@ jobs:
         run: |
           flags=()
           [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
-          gh release create "$TAG" dist/* --verify-tag --generate-notes \
+          gh release create "$TAG" dist/* --verify-tag --notes-from-tag \
             --title "Cloud Lamp $VERSION" "${flags[@]}"

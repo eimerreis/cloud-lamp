@@ -11,3 +11,5 @@ xcuserdata/
 # Meshes derived from the original model (MakerWorld Standard Digital File License: no redistribution)
 enclosure/*.stl
 enclosure/*.3mf
+/build/
+build-sim/
