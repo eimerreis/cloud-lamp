@@ -1,0 +1,60 @@
+name: Release firmware
+
+# Push a tag like v1.2.0 to build the firmware and publish a GitHub Release
+# with cloud-lamp-<version>.bin and manifest.json. The iOS app installs the
+# latest (non-prerelease) release over BLE.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Derive version
+        run: |
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag $TAG is not a semantic version (expected v1.2.3 or v1.2.3-rc.1)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build firmware
+        run: CLOUD_LAMP_VERSION="$VERSION" pio run -d firmware
+
+      - name: Package
+        run: |
+          mkdir dist
+          bin="cloud-lamp-$VERSION.bin"
+          cp firmware/.pio/build/cloud_lamp/firmware.bin "dist/$bin"
+          size=$(stat -c %s "dist/$bin")
+          sha=$(sha256sum "dist/$bin" | cut -d' ' -f1)
+          jq -n --arg version "$VERSION" --argjson size "$size" --arg sha256 "$sha" --arg file "$bin" \
+            '{version: $version, size: $size, sha256: $sha256, file: $file}' > dist/manifest.json
+          cat dist/manifest.json
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
+          gh release create "$TAG" dist/* --verify-tag --generate-notes \
+            --title "Cloud Lamp $VERSION" "${flags[@]}"
