@@ -3,7 +3,7 @@ import Foundation
 /// A fake connected lamp for App Store screenshots in the simulator, which has no Bluetooth.
 ///
 /// Debug builds only. Launch with `-demoLamp <preset>`, where preset is one of
-/// `warm`, `gradient`, `drift`, `sleep`, `firmware`. Release builds always return nil.
+/// `warm`, `gradient`, `drift`, `sleep`, `firmware`, `off`. Release builds always return nil.
 struct DemoLamp {
     /// Preset of the current launch, nil outside screenshot mode.
     static let preset: String? = {
@@ -47,6 +47,8 @@ struct DemoLamp {
             state.speed = 70
             state.colorA = RGB(r: 40, g: 200, b: 190)
             state.colorB = RGB(r: 150, g: 70, b: 255)
+        case "off":
+            state.power = false
         case "sleep":
             state.mode = .candle
             state.brightness = 60
