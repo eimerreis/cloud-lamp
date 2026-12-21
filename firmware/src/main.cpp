@@ -5,11 +5,15 @@
 //            loop: Renderer draws the current state at ~60 fps.
 //            BLE OTA (ota.h) runs beside it and takes over the strip while
 //            an update is in progress.
+//            Optional Wi-Fi + MQTT (connectivity.h) runs in its own task and
+//            mirrors the state to Home Assistant.
 
 #include <Arduino.h>
 
 #include "ble_service.h"
 #include "config.h"
+#include "connectivity.h"
+#include "identity.h"
 #include "lamp.h"
 #include "ota.h"
 #include "renderer.h"
@@ -72,10 +76,12 @@ void setup() {
   LampState initial;
   const bool restored = storage::load(initial);
   lamp.begin(initial);
+  identity::begin();
 
   renderer.begin();
   renderer.setLevelTarget(targetLevel(initial), config::kPowerFadeMs);  // fade in on boot
 
+  connectivity::begin(lamp);
   ble::begin(lamp);
 
   Serial.printf("[boot] leds=%u pin=%u budget=%umA state=%s\n",
@@ -108,6 +114,7 @@ void loop() {
   }
 
   ble::publish(changes | ble::takeRefreshRequests());
+  connectivity::publish(changes);
   ota::loop(now);
 
   // Debounced persistence: slider drags produce many writes, NVS gets one.

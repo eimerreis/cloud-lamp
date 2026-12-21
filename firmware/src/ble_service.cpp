@@ -1,11 +1,12 @@
 #include "ble_service.h"
 
 #include <NimBLEDevice.h>
-#include <esp_mac.h>
 
 #include <atomic>
 
 #include "config.h"
+#include "connectivity.h"
+#include "identity.h"
 #include "ota.h"
 
 namespace ble {
@@ -22,19 +23,6 @@ NimBLECharacteristic* gSleep = nullptr;
 std::atomic<uint32_t> gRefresh{0};
 
 void requestRefresh(uint32_t flags) { gRefresh.fetch_or(flags); }
-
-// Per-lamp identity from the factory MAC, so the app can tell lamps apart.
-// Serial: all 12 hex digits. Name: "Cloud Lamp" plus the last 4 digits.
-char gSerial[13];
-char gName[32];
-
-void initIdentity() {
-  uint8_t mac[6];
-  esp_efuse_mac_get_default(mac);
-  snprintf(gSerial, sizeof(gSerial), "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3],
-           mac[4], mac[5]);
-  snprintf(gName, sizeof(gName), "%s %02X%02X", config::kDeviceName, mac[4], mac[5]);
-}
 
 void restartAdvertising() {
   if (gServer->getConnectedCount() < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) {
@@ -157,8 +145,7 @@ NimBLECharacteristic* addCharacteristic(NimBLEService* service, const char* uuid
 void begin(Lamp& lamp) {
   gLamp = &lamp;
 
-  initIdentity();
-  NimBLEDevice::init(gName);
+  NimBLEDevice::init(identity::name());
   NimBLEDevice::setPower(9);  // dBm, max for the C3
   // Larger ATT MTU = bigger OTA chunks. Must not exceed
   // CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU (255 by default).
@@ -182,11 +169,12 @@ void begin(Lamp& lamp) {
   info->createCharacteristic(NimBLEUUID(static_cast<uint16_t>(0x2A24)), NIMBLE_PROPERTY::READ)
       ->setValue(config::kDeviceName);
   info->createCharacteristic(NimBLEUUID(static_cast<uint16_t>(0x2A25)), NIMBLE_PROPERTY::READ)
-      ->setValue(gSerial);
+      ->setValue(identity::serial());
   info->createCharacteristic(NimBLEUUID(static_cast<uint16_t>(0x2A26)), NIMBLE_PROPERTY::READ)
       ->setValue(config::kFirmwareVersion);
 
   ota::addService(gServer);
+  connectivity::addService(gServer);
 
   // The 128-bit service UUID fills most of the 31-byte advertisement, so the
   // name goes into the scan response (iOS scans actively in the foreground).
@@ -194,7 +182,7 @@ void begin(Lamp& lamp) {
   advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
   advData.addServiceUUID(NimBLEUUID(kServiceUuid));
   NimBLEAdvertisementData scanData;
-  scanData.setName(gName);
+  scanData.setName(identity::name());
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->setAdvertisementData(advData);
@@ -203,7 +191,7 @@ void begin(Lamp& lamp) {
   adv->setMaxInterval(config::kAdvMaxInterval);
   adv->start();
 
-  Serial.printf("[ble] advertising as \"%s\" (serial %s)\n", gName, gSerial);
+  Serial.printf("[ble] advertising as \"%s\" (serial %s)\n", identity::name(), identity::serial());
 }
 
 void publish(uint32_t changeFlags) {

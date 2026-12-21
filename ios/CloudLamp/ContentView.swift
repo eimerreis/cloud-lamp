@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(FirmwareUpdater.self) private var firmware
     @State private var showFirmware = DemoLamp.opensFirmware
     @State private var showLampPicker = false
+    @State private var showSmartHome = DemoLamp.opensSmartHome
     private static let sleepTimerSection = "sleepTimer"
 
     var body: some View {
@@ -60,6 +61,9 @@ struct ContentView: View {
                         Button("Firmware", systemImage: "arrow.down.circle") {
                             showFirmware = true
                         }
+                        Button("Smart Home", systemImage: "house") {
+                            showSmartHome = true
+                        }
                         Button("Choose lamp", systemImage: "list.bullet") {
                             showLampPicker = true
                         }
@@ -74,6 +78,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showLampPicker) {
                 LampPickerView()
+            }
+            .sheet(isPresented: $showSmartHome) {
+                SmartHomeView()
             }
         }
     }

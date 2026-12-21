@@ -57,6 +57,9 @@ final class LampConnection: NSObject {
     /// Last status the lamp reported on the OTA control characteristic.
     private(set) var otaStatus: OTAStatus?
     private(set) var otaStatusReceivedAt: Date?
+    /// Whether the connected lamp offers Wi-Fi/MQTT settings (firmware 0.3.0+); nil until discovered.
+    private(set) var supportsConnectivity: Bool?
+    private(set) var connectivity: ConnectivityStatus?
 
     var isConnected: Bool { status == .connected }
 
@@ -74,6 +77,8 @@ final class LampConnection: NSObject {
     @ObservationIgnored private var characteristics: [CBUUID: CBCharacteristic] = [:]
     @ObservationIgnored private var otaControl: CBCharacteristic?
     @ObservationIgnored private var otaData: CBCharacteristic?
+    @ObservationIgnored private var connectivityConfig: CBCharacteristic?
+    @ObservationIgnored private var connectivityStatus: CBCharacteristic?
     @ObservationIgnored private var scanStartedAt: Date?
     /// Last advertisement from the remembered lamp. While it keeps advertising it is
     /// in range, so a slow connect must not hand the phone to another lamp.
@@ -94,7 +99,9 @@ final class LampConnection: NSObject {
     /// How long the remembered lamp may stay silent before another one is taken.
     private let rememberedLampGrace: TimeInterval = 5
 
-    private static let servicesToDiscover = [LampUUID.service, FirmwareUUID.otaService, FirmwareUUID.deviceInformation]
+    private static let servicesToDiscover = [
+        LampUUID.service, FirmwareUUID.otaService, FirmwareUUID.deviceInformation, ConnectivityUUID.service,
+    ]
 
     private static let rememberedIDKey = "rememberedLampID"
     private static let cachedStateKey = "cachedLampState"
@@ -115,6 +122,8 @@ final class LampConnection: NSObject {
             lampName = demo.name
             firmwareVersion = demo.firmwareVersion
             supportsFirmwareUpdate = true
+            supportsConnectivity = true
+            connectivity = demo.connectivity
             return
         }
         central = CBCentralManager(delegate: self, queue: nil)
@@ -204,6 +213,13 @@ final class LampConnection: NSObject {
         let duplicates = nearbyLamps.filter { $0.name == lamp.name }.count
         guard duplicates > 1 else { return lamp.name }
         return "\(lamp.name) (\(lamp.id.uuidString.prefix(4)))"
+    }
+
+    /// Sends Wi-Fi/MQTT settings; the lamp applies them right away and reports via `connectivity`.
+    func configureConnectivity(_ config: ConnectivityConfig) {
+        guard demo == nil, let peripheral, let connectivityConfig,
+              let data = try? JSONEncoder().encode(config) else { return }
+        peripheral.writeValue(data, for: connectivityConfig, type: .withResponse)
     }
 
     func persistCache() {
@@ -309,6 +325,10 @@ final class LampConnection: NSObject {
         otaData = nil
         firmwareVersion = nil
         supportsFirmwareUpdate = nil
+        supportsConnectivity = nil
+        connectivity = nil
+        connectivityConfig = nil
+        connectivityStatus = nil
         otaStatus = nil
         otaStatusReceivedAt = nil
         pendingWrites = [:]
@@ -545,6 +565,7 @@ extension LampConnection: CBPeripheralDelegate {
             let services = peripheral.services ?? []
             if error == nil {
                 supportsFirmwareUpdate = services.contains { $0.uuid == FirmwareUUID.otaService }
+                supportsConnectivity = services.contains { $0.uuid == ConnectivityUUID.service }
             }
             for service in services {
                 switch service.uuid {
@@ -554,6 +575,8 @@ extension LampConnection: CBPeripheralDelegate {
                     peripheral.discoverCharacteristics([FirmwareUUID.otaControl, FirmwareUUID.otaData], for: service)
                 case FirmwareUUID.deviceInformation:
                     peripheral.discoverCharacteristics([FirmwareUUID.firmwareRevision], for: service)
+                case ConnectivityUUID.service:
+                    peripheral.discoverCharacteristics([ConnectivityUUID.config, ConnectivityUUID.status], for: service)
                 default:
                     break
                 }
@@ -593,6 +616,19 @@ extension LampConnection: CBPeripheralDelegate {
                 for characteristic in service.characteristics ?? [] where characteristic.uuid == FirmwareUUID.firmwareRevision {
                     peripheral.readValue(for: characteristic)
                 }
+            case ConnectivityUUID.service:
+                for characteristic in service.characteristics ?? [] {
+                    switch characteristic.uuid {
+                    case ConnectivityUUID.config:
+                        connectivityConfig = characteristic
+                    case ConnectivityUUID.status:
+                        connectivityStatus = characteristic
+                        peripheral.setNotifyValue(true, for: characteristic)
+                        peripheral.readValue(for: characteristic)
+                    default:
+                        break
+                    }
+                }
             default:
                 break
             }
@@ -609,6 +645,14 @@ extension LampConnection: CBPeripheralDelegate {
             switch characteristic.uuid {
             case FirmwareUUID.firmwareRevision:
                 firmwareVersion = String(decoding: data, as: UTF8.self)
+            case ConnectivityUUID.status:
+                if let decoded = try? JSONDecoder().decode(ConnectivityStatus.self, from: data) {
+                    connectivity = decoded
+                } else if let status = connectivityStatus,
+                          data.count >= peripheral.maximumWriteValueLength(for: .withoutResponse) {
+                    // A full-size notification was cut off at the MTU; read the whole value.
+                    peripheral.readValue(for: status)
+                }
             case FirmwareUUID.otaControl:
                 guard let status = OTAStatus(data) else { return }
                 otaStatus = status
@@ -643,6 +687,8 @@ extension LampConnection: CBPeripheralDelegate {
             characteristics = [:]
             otaControl = nil
             otaData = nil
+            connectivityConfig = nil
+            connectivityStatus = nil
             peripheral.discoverServices(Self.servicesToDiscover)
         }
     }

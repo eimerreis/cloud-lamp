@@ -3,7 +3,7 @@ import Foundation
 /// A fake connected lamp for App Store screenshots in the simulator, which has no Bluetooth.
 ///
 /// Debug builds only. Launch with `-demoLamp <preset>`, where preset is one of
-/// `warm`, `gradient`, `drift`, `sleep`, `firmware`, `off`. Release builds always return nil.
+/// `warm`, `gradient`, `drift`, `sleep`, `firmware`, `off`, `smarthome`. Release builds always return nil.
 struct DemoLamp {
     /// Preset of the current launch, nil outside screenshot mode.
     static let preset: String? = {
@@ -20,10 +20,13 @@ struct DemoLamp {
     static var scrollsToBottom: Bool { preset == "sleep" }
     /// The `firmware` preset opens the firmware sheet with an update available.
     static var opensFirmware: Bool { preset == "firmware" }
+    /// The `smarthome` preset opens the Smart Home sheet with a connected lamp.
+    static var opensSmartHome: Bool { preset == "smarthome" }
 
     let name: String
     let firmwareVersion: String
     let state: LampState
+    let connectivity: ConnectivityStatus
 
     static func fromLaunchArguments() -> DemoLamp? {
         preset.map(DemoLamp.init(preset:))
@@ -60,5 +63,12 @@ struct DemoLamp {
             state.colorA = RGB(r: 255, g: 150, b: 70)
         }
         self.state = state
+        connectivity = preset == "smarthome"
+            ? ConnectivityStatus(
+                wifi: .connected, ssid: "Home", ip: "192.168.1.42", mqtt: .connected,
+                mqttHost: "homeassistant.local", mqttPort: 1883, mqttUser: "cloudlamp",
+                hasWifiPass: true, hasMqttPass: true
+            )
+            : .off
     }
 }

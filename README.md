@@ -186,6 +186,59 @@ Error codes:
 
 Typical flow: read the status (window open?), write `begin`, wait for state `receiving`, stream chunks with write-without-response flow control, wait until `received == total`, write `commit`, wait for state `rebooting`, reconnect and read the firmware revision.
 
+## Smart home (Wi-Fi + MQTT, Home Assistant)
+
+Optional, firmware 0.3.0+.
+Wi-Fi stays off until a lamp is configured, so lamps that only use the app behave exactly as before.
+Configure a lamp in the app under ⋯ → **Smart Home**: Wi-Fi network, then the MQTT broker (in Home Assistant: the Mosquitto broker add-on plus the MQTT integration).
+The lamp then appears in Home Assistant on its own, via MQTT discovery, and stays in sync with the app both ways.
+
+Network code runs in its own FreeRTOS task (`connectivity.cpp`), so slow Wi-Fi or broker connects never stall the LEDs. Only 2.4 GHz Wi-Fi works (ESP32-C3).
+
+### BLE Connectivity service `5f4b0200-5d81-40a3-af81-42b35bd4e614`
+
+| Characteristic | UUID | Properties | Value |
+|---|---|---|---|
+| Config | `5f4b0201-…` | write | UTF-8 JSON settings, max 512 bytes (long write) |
+| Status | `5f4b0202-…` | read, notify | UTF-8 JSON status, never contains passwords |
+
+Config example:
+
+```json
+{"ssid":"Home","wifiPass":"…","mqttHost":"192.168.1.10","mqttPort":1883,"mqttUser":"lamp","mqttPass":"…"}
+```
+
+- Absent keys keep their stored value, so the broker can change without re-sending the Wi-Fi password.
+- `"ssid":""` turns Wi-Fi and MQTT off and clears all stored settings.
+- An empty `mqttHost` means Wi-Fi only. `mqttPort` defaults to 1883.
+- Invalid JSON or values change nothing and set `"error":"invalid_config"` in the status.
+- Settings persist in NVS (namespace `cloudnet`) and apply immediately, without a reboot.
+
+Status example:
+
+```json
+{"wifi":"connected","ssid":"Home","ip":"192.168.1.42","mqtt":"failed","mqttError":"auth","mqttHost":"192.168.1.10","mqttPort":1883,"mqttUser":"lamp","hasWifiPass":true,"hasMqttPass":true}
+```
+
+- `wifi` and `mqtt`: `off`, `connecting`, `connected` or `failed`. Both keep retrying after `failed`.
+- `mqttError` (only while `mqtt` is `failed`): `auth` (broker refused the login) or `unreachable`.
+- A notification carries at most one MTU of data; read the characteristic when a notification is cut off.
+
+### MQTT topics
+
+`<serial>` is the 12-digit factory MAC (DIS `0x2A25`, e.g. `8CFD494B637C`).
+
+| Topic | Direction | Payload |
+|---|---|---|
+| `cloudlamp/<serial>/availability` | lamp → broker, retained | `online` / `offline` (last will) |
+| `cloudlamp/<serial>/state` | lamp → broker, retained | `{"state":"ON","brightness":120,"color_mode":"rgb","color":{"r":255,"g":140,"b":60},"effect":"Gradient","speed":100}` |
+| `cloudlamp/<serial>/set` | broker → lamp | Home Assistant JSON light command: any of `state`, `brightness`, `color`, `effect`, `speed` |
+| `cloudlamp/<serial>/speed/set` | broker → lamp | effect speed `1`–`255` |
+
+- `color` is the lamp's color A; color B is only set from the app.
+- Effects: `Solid`, `Gradient`, `Breathe`, `Drift`, `Rainbow`, `Candle` (the lamp modes).
+- Discovery (retained, re-sent on every connect): `homeassistant/light/cloudlamp_<serial>/config` (JSON schema light, RGB, effects) and `homeassistant/number/cloudlamp_<serial>_speed/config` (effect speed slider). Both share one device named like the lamp, e.g. "Cloud Lamp 637C".
+
 ## iOS app
 
 SwiftUI, CoreBluetooth, iOS 17+.
@@ -197,7 +250,7 @@ What it does:
 - Reconnects automatically after a disconnect and re-syncs when the app comes back to the foreground.
 - Shows the last known state instantly and replaces it with the lamp's values on connect.
 - Slider and color picker writes are throttled to about 25 Hz (latest value wins) and use write-without-response.
-- The toolbar menu has **Firmware** (version check and BLE update, see above) and **Choose lamp**, a list of all lamps in range with their signal strength; the chosen lamp is remembered.
+- The toolbar menu has **Firmware** (version check and BLE update, see above) **Smart Home** (Wi-Fi and MQTT broker for Home Assistant, see above) and **Choose lamp**, a list of all lamps in range with their signal strength; the chosen lamp is remembered.
 
 ### Run on your iPhone (free Apple account)
 
