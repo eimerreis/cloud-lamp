@@ -139,7 +139,9 @@ Service UUID: `5f4b0100-5d81-40a3-af81-42b35bd4e614`
 | Control | `5f4b0101-5d81-40a3-af81-42b35bd4e614` | read, write, notify | Requests (write) and status (read/notify), see below. |
 | Data | `5f4b0102-5d81-40a3-af81-42b35bd4e614` | write without response | `seq` (u16 LE) + image bytes. `seq` starts at 0 after `begin` and increments per chunk (wraps at 65536). Payload up to ATT MTU - 5 bytes. |
 
-The firmware also exposes the Device Information Service (`0x180A`) with Model Number (`0x2A24`, "Cloud Lamp") and Firmware Revision (`0x2A26`).
+The firmware also exposes the Device Information Service (`0x180A`) with Model Number (`0x2A24`, "Cloud Lamp"), Serial Number (`0x2A25`, the 12-digit factory MAC) and Firmware Revision (`0x2A26`).
+
+Each lamp advertises as "Cloud Lamp" plus the last 4 hex digits of its MAC (e.g. "Cloud Lamp 1A2B"), so several lamps can be told apart. Firmware 0.1.0 advertises plain "Cloud Lamp".
 
 Control requests (little-endian):
 
@@ -195,7 +197,7 @@ What it does:
 - Reconnects automatically after a disconnect and re-syncs when the app comes back to the foreground.
 - Shows the last known state instantly and replaces it with the lamp's values on connect.
 - Slider and color picker writes are throttled to about 25 Hz (latest value wins) and use write-without-response.
-- The toolbar menu has **Firmware** (version check and BLE update, see above) and **Find another lamp** to forget the remembered lamp.
+- The toolbar menu has **Firmware** (version check and BLE update, see above) and **Choose lamp**, a list of all lamps in range with their signal strength; the chosen lamp is remembered.
 
 ### Run on your iPhone (free Apple account)
 
