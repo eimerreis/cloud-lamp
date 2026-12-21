@@ -4,6 +4,7 @@ struct ContentView: View {
     @Environment(LampConnection.self) private var lamp
     @Environment(FirmwareUpdater.self) private var firmware
     @State private var showFirmware = DemoLamp.opensFirmware
+    @State private var showLampPicker = false
     private static let sleepTimerSection = "sleepTimer"
 
     var body: some View {
@@ -59,8 +60,8 @@ struct ContentView: View {
                         Button("Firmware", systemImage: "arrow.down.circle") {
                             showFirmware = true
                         }
-                        Button("Find another lamp", systemImage: "arrow.triangle.2.circlepath") {
-                            lamp.findAnotherLamp()
+                        Button("Choose lamp", systemImage: "list.bullet") {
+                            showLampPicker = true
                         }
                         .disabled(firmware.phase.isBusy)
                     } label: {
@@ -70,6 +71,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showFirmware) {
                 FirmwareView()
+            }
+            .sheet(isPresented: $showLampPicker) {
+                LampPickerView()
             }
         }
     }

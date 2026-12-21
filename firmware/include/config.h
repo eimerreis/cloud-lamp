@@ -42,6 +42,7 @@ constexpr uint32_t kSleepFadeMs = 15000;  // gentle fade when the sleep timer fi
 constexpr uint32_t kSaveDebounceMs = 2000;
 
 // ---- BLE -------------------------------------------------------------------
+// Model name; each lamp advertises it plus the last 4 hex digits of its MAC.
 constexpr const char* kDeviceName = "Cloud Lamp";
 // Advertising interval in 0.625 ms units. Short interval = fast (re)connects.
 constexpr uint16_t kAdvMinInterval = 32;  // 20 ms

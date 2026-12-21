@@ -70,6 +70,16 @@ night light,nightlight,lamp,cloud,led,esp32,bluetooth,ble,diy,kids,sleep timer,a
 
 To recreate them, run a Debug build in an iPhone 17 Pro simulator with the launch argument `-demoLamp <preset>` (`warm`, `gradient`, `drift`, `sleep`, `firmware`). It shows a fake connected lamp, because the simulator has no Bluetooth.
 
+## Version 1.1
+
+**What's New in This Version (4000)**
+
+```
+- Several lamps? Choose which one to control from the ⋯ menu. Each lamp now shows its own code, like "Cloud Lamp 637C" (update the lamp's firmware to 0.2.0 under ⋯ → Firmware).
+- When the lamp is off, changing a setting now gives a gentle buzz and a wiggle of the cloud, so you know to tap it first.
+- A sleepy zzz floats above the cloud while the lamp is on.
+```
+
 ## App Review Information
 
 - Sign-in required: No.

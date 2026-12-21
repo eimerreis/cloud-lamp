@@ -14,6 +14,9 @@ import Observation
 /// Writes are throttled per characteristic (latest value wins, ~25 Hz) and
 /// notifications that echo our own recent writes are ignored so sliders don't
 /// jump back while dragging.
+///
+/// With several lamps around, the lamp picker calls `startBrowsing()` to list
+/// every lamp in range and `select(_:)` to switch; the choice is remembered.
 @MainActor
 @Observable
 final class LampConnection: NSObject {
@@ -42,6 +45,10 @@ final class LampConnection: NSObject {
     private(set) var status: Status = .starting
     private(set) var state: LampState = LampConnection.loadCachedState()
     private(set) var lampName: String?
+    /// The lamp being controlled (connected or connecting).
+    private(set) var currentLampID: UUID?
+    /// Lamps in range while the picker is open, sorted by name.
+    private(set) var nearbyLamps: [NearbyLamp] = []
     /// Firmware Revision String from the Device Information Service; nil until read
     /// (or on firmware older than BLE OTA support).
     private(set) var firmwareVersion: String?
@@ -68,6 +75,13 @@ final class LampConnection: NSObject {
     @ObservationIgnored private var otaControl: CBCharacteristic?
     @ObservationIgnored private var otaData: CBCharacteristic?
     @ObservationIgnored private var scanStartedAt: Date?
+    /// Last advertisement from the remembered lamp. While it keeps advertising it is
+    /// in range, so a slow connect must not hand the phone to another lamp.
+    @ObservationIgnored private var rememberedLastSeen: Date?
+    @ObservationIgnored private var isBrowsing = false
+    @ObservationIgnored private var knownPeripherals: [UUID: CBPeripheral] = [:]
+    /// Names from advertisements; iOS caches `CBPeripheral.name` and can show a stale one.
+    @ObservationIgnored private var advertisedNames: [UUID: String] = [:]
 
     @ObservationIgnored private var pendingWrites: [CBUUID: Data] = [:]
     @ObservationIgnored private var lastSent: [CBUUID: Date] = [:]
@@ -77,6 +91,7 @@ final class LampConnection: NSObject {
     private let writeInterval: TimeInterval = 1.0 / 25.0
     private let echoSuppression: TimeInterval = 0.6
     /// How long to wait for the remembered lamp before taking another one.
+    /// How long the remembered lamp may stay silent before another one is taken.
     private let rememberedLampGrace: TimeInterval = 5
 
     private static let servicesToDiscover = [LampUUID.service, FirmwareUUID.otaService, FirmwareUUID.deviceInformation]
@@ -150,18 +165,45 @@ final class LampConnection: NSObject {
         startScan()
     }
 
-    /// Forgets the remembered lamp and connects to the next one found.
-    func findAnotherLamp() {
+    /// Starts listing nearby lamps in `nearbyLamps`; pair with `stopBrowsing()`.
+    func startBrowsing() {
         guard demo == nil else { return }
-        rememberedID = nil
+        isBrowsing = true
+        nearbyLamps = []
         if let peripheral {
-            self.peripheral = nil
-            central.cancelPeripheralConnection(peripheral)
+            recordNearby(peripheral, name: nil, rssi: nil)
         }
-        resetConnectionState()
-        lampName = nil
-        status = central.state == .poweredOn ? .searching : status
-        ensureConnected()
+        // Lamps connected at system level (e.g. by another app session) may not be advertising.
+        if central.state == .poweredOn {
+            for connected in central.retrieveConnectedPeripherals(withServices: [LampUUID.service]) {
+                recordNearby(connected, name: nil, rssi: nil)
+            }
+        }
+        startScan()
+    }
+
+    func stopBrowsing() {
+        guard isBrowsing else { return }
+        isBrowsing = false
+        if peripheral?.state == .connected { stopScan() }
+    }
+
+    /// Switches to the given lamp and remembers it for next launch.
+    func select(_ id: UUID) {
+        guard demo == nil, let target = knownPeripherals[id] else { return }
+        rememberedID = id
+        rememberedLastSeen = Date()  // it is in the list, so it was just heard
+        guard peripheral?.identifier != id else { return }
+        lampName = advertisedNames[id] ?? target.name
+        connect(target)
+    }
+
+    /// Lamp name for lists; adds a short ID when two lamps share a name
+    /// (firmware before per-lamp names advertises plain "Cloud Lamp").
+    func displayName(for lamp: NearbyLamp) -> String {
+        let duplicates = nearbyLamps.filter { $0.name == lamp.name }.count
+        guard duplicates > 1 else { return lamp.name }
+        return "\(lamp.name) (\(lamp.id.uuidString.prefix(4)))"
     }
 
     func persistCache() {
@@ -235,6 +277,7 @@ final class LampConnection: NSObject {
     }
 
     private func stopScan() {
+        guard !isBrowsing else { return }  // the picker keeps scanning while open
         if central.isScanning { central.stopScan() }
         scanStartedAt = nil
     }
@@ -245,8 +288,10 @@ final class LampConnection: NSObject {
             resetConnectionState()
         }
         peripheral = target
+        currentLampID = target.identifier
+        knownPeripherals[target.identifier] = target
         target.delegate = self
-        lampName = target.name ?? lampName
+        lampName = advertisedNames[target.identifier] ?? target.name ?? lampName
 
         if target.state == .connected {
             stopScan()
@@ -407,17 +452,21 @@ extension LampConnection: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         MainActor.assumeIsolated {
+            let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+            if let name { advertisedNames[discovered.identifier] = name }
+            knownPeripherals[discovered.identifier] = discovered
+            let isRemembered = discovered.identifier == rememberedID
+            if isRemembered { rememberedLastSeen = Date() }
+            if isBrowsing { recordNearby(discovered, name: name, rssi: RSSI.intValue) }
+
             if let current = peripheral, current.state == .connected { return }
             if peripheral?.identifier == discovered.identifier, discovered.state == .connecting { return }
 
-            let isRemembered = discovered.identifier == rememberedID
             let remembered = rememberedID != nil
-            let graceOver = scanStartedAt.map { Date().timeIntervalSince($0) > rememberedLampGrace } ?? true
+            let waitingSince = max(scanStartedAt ?? .distantPast, rememberedLastSeen ?? .distantPast)
+            let graceOver = Date().timeIntervalSince(waitingSince) > rememberedLampGrace
             guard isRemembered || !remembered || graceOver else { return }
 
-            if let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String {
-                lampName = name
-            }
             connect(discovered)
         }
     }
@@ -427,7 +476,7 @@ extension LampConnection: CBCentralManagerDelegate {
             guard connected === peripheral else { return }
             stopScan()
             rememberedID = connected.identifier
-            lampName = connected.name ?? lampName
+            lampName = advertisedNames[connected.identifier] ?? connected.name ?? lampName
             connected.discoverServices(Self.servicesToDiscover)
         }
     }
@@ -446,6 +495,33 @@ extension LampConnection: CBCentralManagerDelegate {
         error: Error?
     ) {
         MainActor.assumeIsolated { handleDisconnect(of: disconnected) }
+    }
+
+    /// Adds or refreshes a picker entry. Lamps advertise every few dozen ms, so
+    /// RSSI-only updates are throttled to keep the list from re-rendering constantly.
+    private func recordNearby(_ found: CBPeripheral, name: String?, rssi: Int?) {
+        knownPeripherals[found.identifier] = found
+        let resolvedName = name ?? advertisedNames[found.identifier] ?? found.name ?? "Cloud Lamp"
+        let validRSSI = rssi.flatMap { $0 == 127 ? nil : $0 }  // 127 = not available
+        let now = Date()
+
+        if let index = nearbyLamps.firstIndex(where: { $0.id == found.identifier }) {
+            var entry = nearbyLamps[index]
+            let renamed = entry.name != resolvedName
+            guard renamed || now.timeIntervalSince(entry.updatedAt) > 1 else { return }
+            entry.name = resolvedName
+            entry.rssi = validRSSI ?? entry.rssi
+            entry.updatedAt = now
+            nearbyLamps[index] = entry
+            if renamed { sortNearby() }
+        } else {
+            nearbyLamps.append(NearbyLamp(id: found.identifier, name: resolvedName, rssi: validRSSI, updatedAt: now))
+            sortNearby()
+        }
+    }
+
+    private func sortNearby() {
+        nearbyLamps.sort { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }
     }
 
     private func handleDisconnect(of lost: CBPeripheral) {
@@ -581,4 +657,13 @@ protocol LampOTADelegate: AnyObject {
     func lamp(didFailOTAControlWrite error: Error)
     func lampIsReadyForOTAData()
     func lampDidDisconnect()
+}
+
+/// A lamp seen while browsing.
+struct NearbyLamp: Identifiable, Equatable {
+    let id: UUID
+    var name: String
+    /// Signal strength in dBm; nil for lamps found without an advertisement.
+    var rssi: Int?
+    var updatedAt: Date
 }
