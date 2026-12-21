@@ -109,6 +109,7 @@ struct ConnectionBadge: View {
 
 struct PowerHeader: View {
     @Environment(LampConnection.self) private var lamp
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let state = lamp.state
@@ -125,22 +126,49 @@ struct PowerHeader: View {
                         .font(.system(size: 76))
                         .foregroundStyle(state.power ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary))
                         .shadow(color: .black.opacity(state.power ? 0.15 : 0), radius: 6, y: 2)
+                    if state.power {
+                        SleepyZs()
+                            .transition(.opacity)
+                    }
                 }
                 .contentShape(Circle())
+                .keyframeAnimator(initialValue: 0.0, trigger: lamp.offNudge) { content, offset in
+                    content.offset(x: reduceMotion ? 0 : offset)
+                } keyframes: { _ in
+                    KeyframeTrack {
+                        LinearKeyframe(-12, duration: 0.06)
+                        LinearKeyframe(10, duration: 0.08)
+                        LinearKeyframe(-7, duration: 0.08)
+                        LinearKeyframe(4, duration: 0.07)
+                        SpringKeyframe(0, duration: 0.2)
+                    }
+                }
             }
             .buttonStyle(.plain)
             .sensoryFeedback(.impact(weight: .medium), trigger: state.power)
+            .sensoryFeedback(.warning, trigger: lamp.offNudge)
             .accessibilityLabel("Power")
             .accessibilityValue(state.power ? "On" : "Off")
+            .accessibilityHint(state.power ? "" : "Turns the lamp on")
 
-            Text(state.power ? "On · \(percent(state.brightness))" : "Off")
-                .font(.headline)
-                .foregroundStyle(.secondary)
-                .contentTransition(.numericText())
+            VStack(spacing: 2) {
+                Text(state.power ? "On · \(percent(state.brightness))" : "Off")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                if !state.power {
+                    Text("Tap the cloud to turn it on")
+                        .font(.subheadline)
+                        .foregroundStyle(lamp.offNudge > 0 ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                        .transition(.opacity)
+                }
+            }
+            .accessibilityHidden(true)  // the button already announces on/off
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
         .animation(.easeInOut(duration: 0.35), value: state.power)
+        .animation(.easeInOut(duration: 0.25), value: lamp.offNudge)
     }
 
     /// Approximates what the lamp shows for the current mode.
@@ -153,6 +181,47 @@ struct PowerHeader: View {
         case .solid, .breathe, .candle: [state.colorA.color, state.colorA.color]
         }
         return LinearGradient(colors: colors.map { $0.opacity(opacity) }, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+/// Little "z"s drifting up from the cloud while the night light is on.
+struct SleepyZs: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let period: Double = 4
+    private let count = 3
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Text("z")
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .offset(x: 34, y: -36)
+                    .opacity(0.8)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    let time = context.date.timeIntervalSinceReferenceDate
+                    ZStack {
+                        ForEach(0..<count, id: \.self) { index in
+                            let progress = (time / period + Double(index) / Double(count))
+                                .truncatingRemainder(dividingBy: 1)
+                            Text("z")
+                                .font(.system(size: 13 + 15 * progress, weight: .heavy, design: .rounded))
+                                .rotationEffect(.degrees(-14))
+                                .opacity(sin(progress * .pi))
+                                .offset(
+                                    x: 28 + 34 * progress + 4 * sin(progress * 3 * .pi),
+                                    y: -22 - 50 * progress
+                                )
+                        }
+                    }
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

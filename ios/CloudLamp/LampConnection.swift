@@ -53,6 +53,10 @@ final class LampConnection: NSObject {
 
     var isConnected: Bool { status == .connected }
 
+    /// Bumped when a setting changes while the lamp is off, so the UI can point at the power button.
+    private(set) var offNudge = 0
+    @ObservationIgnored private var lastOffNudge = Date.distantPast
+
     /// Receives OTA events; set by `FirmwareUpdater`.
     @ObservationIgnored weak var otaDelegate: LampOTADelegate?
 
@@ -174,31 +178,43 @@ final class LampConnection: NSObject {
     }
 
     func setBrightness(_ value: UInt8) {
+        nudgeIfOff()
         state.brightness = value
         send(Data([value]), to: LampUUID.brightness)
     }
 
     func setMode(_ mode: LampMode) {
+        nudgeIfOff()
         state.mode = mode
         send(Data([mode.rawValue]), to: LampUUID.mode)
     }
 
     func setColorA(_ color: RGB) {
+        nudgeIfOff()
         state.colorA = color
         send(LampCodec.colors(state.colorA, state.colorB), to: LampUUID.colors)
     }
 
     func setColorB(_ color: RGB) {
+        nudgeIfOff()
         state.colorB = color
         send(LampCodec.colors(state.colorA, state.colorB), to: LampUUID.colors)
     }
 
     func setSpeed(_ value: UInt8) {
+        nudgeIfOff()
         state.speed = max(1, value)
         send(Data([state.speed]), to: LampUUID.speed)
     }
 
     /// 0 cancels the sleep timer.
+    /// At most once per second, so dragging a slider gives one nudge, not dozens.
+    private func nudgeIfOff() {
+        guard !state.power, Date().timeIntervalSince(lastOffNudge) > 1 else { return }
+        lastOffNudge = Date()
+        offNudge += 1
+    }
+
     func setSleepTimer(minutes: Int) {
         let seconds = UInt32(max(0, minutes) * 60)
         state.sleepEnd = seconds > 0 ? Date().addingTimeInterval(TimeInterval(seconds)) : nil
