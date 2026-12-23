@@ -43,6 +43,8 @@ pio device monitor      # serial log (115200 baud)
 ```
 
 If `pio` is not on your `PATH`, use `~/.platformio/penv/bin/pio`.
+
+To set up a lamp from a release, use `firmware/scripts/flash.sh` (latest release; `--leds <n>` for other strips, `--erase` for new boards, `--help` for more). It builds in a temporary worktree and prints the lamp's name and serial number.
 If the upload cannot find or sync with the board, hold the **BOOT** button while plugging in the USB cable, then run the upload again.
 
 The C3 Super Mini has no USB-UART bridge, so `Serial` goes through native USB-CDC (`ARDUINO_USB_MODE=1`, `ARDUINO_USB_CDC_ON_BOOT=1`); `monitor_rts = 0` / `monitor_dtr = 0` stop the monitor from resetting the board.
